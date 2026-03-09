@@ -1,57 +1,377 @@
-<html>
-
+<!doctype html>
+<html lang="en">
 <head>
-  Hello
-  <title>
-    My Ultimate Project Plan
-  </title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rubik's Cube Speedrun</title>
+  <style>
+    :root {
+      --bg: #08353a;
+      --panel: rgba(7, 20, 22, 0.5);
+      --accent: #9cf4e5;
+      --text: #e8fbff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #0d4d53, var(--bg));
+      color: var(--text);
+      font-family: Arial, Helvetica, sans-serif;
+      overflow: hidden;
+    }
+
+    .controls {
+      position: fixed;
+      top: 18px;
+      left: 18px;
+      display: flex;
+      gap: 10px;
+      z-index: 20;
+    }
+
+    button {
+      padding: 10px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(156, 244, 229, 0.4);
+      background: var(--panel);
+      color: var(--text);
+      cursor: pointer;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      transition: background 0.2s ease;
+      backdrop-filter: blur(3px);
+    }
+
+    button:hover { background: rgba(12, 31, 34, 0.8); }
+
+    button.active {
+      background: rgba(156, 244, 229, 0.2);
+      border-color: var(--accent);
+    }
+
+    #timer {
+      position: fixed;
+      left: 50%;
+      top: 24px;
+      transform: translateX(-50%);
+      font-size: 2rem;
+      font-weight: 800;
+      letter-spacing: 1px;
+      min-width: 170px;
+      text-align: center;
+      z-index: 15;
+      text-shadow: 0 0 18px rgba(0, 0, 0, 0.5);
+    }
+
+    #hint {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      background: var(--panel);
+      border: 1px solid rgba(156, 244, 229, 0.2);
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 0.92rem;
+      z-index: 12;
+    }
+
+    #app { width: 100vw; height: 100vh; }
+  </style>
 </head>
-
 <body>
+  <div class="controls">
+    <button id="scrambleBtn">Scramble</button>
+    <button id="freeplayBtn">Freeplay</button>
+  </div>
+  <div id="timer">0.000</div>
+  <div id="app"></div>
+  <div id="hint">Drag on any visible cube piece to turn a layer. Press <b>E</b> to start/stop in Scramble mode.</div>
 
-  <h1>
-    The Advanced HTML Coding Initiative
-  </h1>
+  <script type="module">
+    import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
 
-  <p>
-    This project focuses on mastering advanced HTML concepts including forms and media elements. It is an <b>essential</b> step for my web development career. I will dedicate at least 15 hours per week to this work.
-  </p>
+    const app = document.getElementById('app');
+    const timerEl = document.getElementById('timer');
+    const scrambleBtn = document.getElementById('scrambleBtn');
+    const freeplayBtn = document.getElementById('freeplayBtn');
 
-  <hr>
+    let mode = 'scramble';
+    let timerRunning = false;
+    let startMs = 0;
+    let rafId = 0;
 
-  <h2>
-    Status and Adjustments
-  </h2>
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x08353a);
 
-  <p>
-    The original date of <del>November 30th</del> has been revised. The new, more ambitious goal is to finish by November 15th to allow time for final portfolio preperation.
-  </p>
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(5.4, 5.8, 6.4);
+    camera.lookAt(0, 0, 0);
 
-  <hr>
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    app.appendChild(renderer.domElement);
 
-  <h2>
-    Required Resources & Materials
-  </h2>
+    const ambient = new THREE.AmbientLight(0xffffff, 0.62);
+    scene.add(ambient);
+    const key = new THREE.DirectionalLight(0xffffff, 0.75);
+    key.position.set(5, 8, 9);
+    scene.add(key);
 
-  <ul type="square">
-    <li>A reliable code editor <em>VS Code</em></li>
-    <li>A strong internet connection</li>
-    <li>A large coffee supply</li>
-  </ul>
+    const cubeGroup = new THREE.Group();
+    scene.add(cubeGroup);
 
-  <hr>
+    const cubieSize = 0.96;
+    const gap = 0.06;
+    const step = cubieSize + gap;
+    const cubies = [];
 
-  <h2>
-    Phase Breakdown & Milestones
-  </h2>
+    const colors = {
+      right: 0xea2a2a,
+      left: 0xf26a17,
+      up: 0xf4f4f4,
+      down: 0xebcf13,
+      front: 0x1b76e7,
+      back: 0x20ad52,
+      inner: 0x111111,
+    };
 
-  <ol type="I">
-    <li>Review all current basic HTML and CSS knowledge</li>
-    <li>Successfully build and validate a multi-page website</li>
-    <li>Create a final, interactive portfolio project</li>
-    <li>Complete the final review and self-assessment</li>
-  <ol>
+    function materialsFor(x, y, z) {
+      return [
+        new THREE.MeshStandardMaterial({ color: x === 1 ? colors.right : colors.inner }),
+        new THREE.MeshStandardMaterial({ color: x === -1 ? colors.left : colors.inner }),
+        new THREE.MeshStandardMaterial({ color: y === 1 ? colors.up : colors.inner }),
+        new THREE.MeshStandardMaterial({ color: y === -1 ? colors.down : colors.inner }),
+        new THREE.MeshStandardMaterial({ color: z === 1 ? colors.front : colors.inner }),
+        new THREE.MeshStandardMaterial({ color: z === -1 ? colors.back : colors.inner }),
+      ];
+    }
 
+    for (let x = -1; x <= 1; x++) {
+      for (let y = -1; y <= 1; y++) {
+        for (let z = -1; z <= 1; z++) {
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(cubieSize, cubieSize, cubieSize), materialsFor(x, y, z));
+          mesh.position.set(x * step, y * step, z * step);
+          mesh.userData.coord = new THREE.Vector3(x, y, z);
+          cubeGroup.add(mesh);
+          cubies.push(mesh);
+        }
+      }
+    }
+
+    let animating = false;
+
+    function updateCoordAfterTurn(v, axis, dir) {
+      const x = v.x, y = v.y, z = v.z;
+      if (axis === 'x') {
+        v.y = dir === 1 ? -z : z;
+        v.z = dir === 1 ? y : -y;
+      } else if (axis === 'y') {
+        v.x = dir === 1 ? z : -z;
+        v.z = dir === 1 ? -x : x;
+      } else {
+        v.x = dir === 1 ? -y : y;
+        v.y = dir === 1 ? x : -x;
+      }
+      v.x = Math.round(v.x);
+      v.y = Math.round(v.y);
+      v.z = Math.round(v.z);
+    }
+
+    function rotateLayer(axis, index, dir, duration = 140) {
+      if (animating) return Promise.resolve(false);
+      animating = true;
+
+      const layer = cubies.filter(c => Math.round(c.userData.coord[axis]) === index);
+      const pivot = new THREE.Group();
+      cubeGroup.add(pivot);
+      layer.forEach(c => pivot.attach(c));
+
+      const axisVec = axis === 'x'
+        ? new THREE.Vector3(1, 0, 0)
+        : axis === 'y'
+          ? new THREE.Vector3(0, 1, 0)
+          : new THREE.Vector3(0, 0, 1);
+
+      const start = performance.now();
+      const target = (Math.PI / 2) * dir;
+
+      return new Promise(resolve => {
+        function tick(now) {
+          const t = Math.min(1, (now - start) / duration);
+          pivot.setRotationFromAxisAngle(axisVec, target * t);
+
+          if (t < 1) {
+            requestAnimationFrame(tick);
+            return;
+          }
+
+          layer.forEach(c => {
+            cubeGroup.attach(c);
+            c.position.set(
+              Math.round(c.position.x / step) * step,
+              Math.round(c.position.y / step) * step,
+              Math.round(c.position.z / step) * step
+            );
+            c.rotation.set(
+              Math.round(c.rotation.x / (Math.PI / 2)) * (Math.PI / 2),
+              Math.round(c.rotation.y / (Math.PI / 2)) * (Math.PI / 2),
+              Math.round(c.rotation.z / (Math.PI / 2)) * (Math.PI / 2)
+            );
+            updateCoordAfterTurn(c.userData.coord, axis, dir);
+          });
+
+          cubeGroup.remove(pivot);
+          animating = false;
+          resolve(true);
+        }
+
+        requestAnimationFrame(tick);
+      });
+    }
+
+    async function scrambleCube(moves = 20, speed = 90) {
+      if (animating) return;
+      const axes = ['x', 'y', 'z'];
+      for (let i = 0; i < moves; i++) {
+        const axis = axes[Math.floor(Math.random() * axes.length)];
+        const index = [-1, 0, 1][Math.floor(Math.random() * 3)];
+        const dir = Math.random() > 0.5 ? 1 : -1;
+        await rotateLayer(axis, index, dir, speed);
+      }
+    }
+
+    function renderTimer() {
+      if (!timerRunning) return;
+      timerEl.textContent = ((performance.now() - startMs) / 1000).toFixed(3);
+      rafId = requestAnimationFrame(renderTimer);
+    }
+
+    function startTimer() {
+      timerRunning = true;
+      startMs = performance.now();
+      scrambleBtn.textContent = 'Stop';
+      cancelAnimationFrame(rafId);
+      renderTimer();
+    }
+
+    function stopTimer() {
+      timerRunning = false;
+      scrambleBtn.textContent = 'Scramble';
+      cancelAnimationFrame(rafId);
+    }
+
+    async function handleScrambleAction() {
+      if (mode === 'freeplay') {
+        await scrambleCube(18, 75);
+        timerEl.textContent = 'FREE';
+        return;
+      }
+
+      if (timerRunning) {
+        stopTimer();
+        return;
+      }
+
+      stopTimer();
+      timerEl.textContent = '0.000';
+      await scrambleCube(20, 70);
+      startTimer();
+    }
+
+    scrambleBtn.addEventListener('click', handleScrambleAction);
+
+    freeplayBtn.addEventListener('click', () => {
+      mode = mode === 'freeplay' ? 'scramble' : 'freeplay';
+      freeplayBtn.classList.toggle('active', mode === 'freeplay');
+      stopTimer();
+      timerEl.textContent = mode === 'freeplay' ? 'FREE' : '0.000';
+    });
+
+    window.addEventListener('keydown', async (e) => {
+      if (e.key.toLowerCase() !== 'e' || mode !== 'scramble' || animating) return;
+      await handleScrambleAction();
+    });
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const dragState = { down: false, moved: false, startX: 0, startY: 0, hit: null, normal: null };
+
+    function toPointer(e) {
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (animating) return;
+      dragState.down = true;
+      dragState.moved = false;
+      dragState.startX = e.clientX;
+      dragState.startY = e.clientY;
+      toPointer(e);
+      const hit = raycaster.intersectObjects(cubies)[0];
+      if (!hit) return;
+      dragState.hit = hit.object;
+      dragState.normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (!dragState.down) return;
+      const dx = e.clientX - dragState.startX;
+      const dy = e.clientY - dragState.startY;
+      if (Math.abs(dx) + Math.abs(dy) > 6) dragState.moved = true;
+    });
+
+    renderer.domElement.addEventListener('pointerup', async (e) => {
+      if (!dragState.down || !dragState.hit || animating) {
+        dragState.down = false;
+        dragState.hit = null;
+        return;
+      }
+
+      const dx = e.clientX - dragState.startX;
+      const dy = e.clientY - dragState.startY;
+      dragState.down = false;
+
+      if (!dragState.moved || Math.abs(dx) + Math.abs(dy) < 20) {
+        dragState.hit = null;
+        return;
+      }
+
+      const absN = {
+        x: Math.abs(dragState.normal.x),
+        y: Math.abs(dragState.normal.y),
+        z: Math.abs(dragState.normal.z),
+      };
+      const axis = absN.x > absN.y && absN.x > absN.z ? 'x' : absN.y > absN.z ? 'y' : 'z';
+      const coord = Math.round(dragState.hit.userData.coord[axis]);
+
+      const drag = Math.abs(dx) > Math.abs(dy) ? dx : -dy;
+      const facing = dragState.normal[axis] >= 0 ? 1 : -1;
+      const dir = (drag > 0 ? 1 : -1) * facing;
+
+      dragState.hit = null;
+      await rotateLayer(axis, coord, dir, 140);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      cubeGroup.rotation.y += 0.0028;
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
 </body>
-
 </html>
